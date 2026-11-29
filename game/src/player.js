@@ -16,6 +16,8 @@ export function createPlayer(world) {
     gravitySign: 1, // 1: gravity pulls down, -1: it pulls up
     eyeY: 0,
     lastJump: 0,
+    coyote: 0, // seconds left in which a jump still counts after leaving a ledge
+    jumpBuffer: 0, // seconds a jump press stays remembered while still falling
   };
 
   /** Put the player back on the spawn island, upright, still. */
@@ -30,6 +32,10 @@ export function createPlayer(world) {
     player.pitch = -0.12;
     player.gravitySign = 1;
     player.onGround = false;
+    player.coyote = 0;
+    player.jumpBuffer = 0;
+    // The eye follows the head, not the last step: a click on the very first frame must aim right.
+    player.eyeY = player.pos.y - (PLAYER.height / 2 - PLAYER.eye);
   }
   respawn(world.spawn);
 
@@ -151,9 +157,15 @@ export function createPlayer(world) {
     player.vel.y -= PLAYER.gravity * sign * dt;
     player.vel.y = Math.max(-PLAYER.terminal, Math.min(PLAYER.terminal, player.vel.y));
 
-    if (wish.jump && player.onGround) {
+    // Jump: a press a moment before landing, or just after stepping off a ledge, still counts.
+    if (wish.jump) player.jumpBuffer = PLAYER.jumpBuffer;
+    player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+    player.coyote = player.onGround ? PLAYER.coyote : Math.max(0, player.coyote - dt);
+    if (player.jumpBuffer > 0 && (player.onGround || player.coyote > 0)) {
       player.vel.y = PLAYER.jump * sign;
       player.onGround = false;
+      player.coyote = 0;
+      player.jumpBuffer = 0;
       player.lastJump = 0.12;
     }
     player.lastJump = Math.max(0, player.lastJump - dt);
@@ -180,14 +192,18 @@ export function createPlayer(world) {
     }
 
     // A block placed under the feet keeps the player standing even before the next fall step.
+    // Every foot corner counts: the body can rest on a corner block while three others hang over air.
     if (!player.onGround) {
       const hh = PLAYER.height / 2;
-      const feet = Math.floor(player.pos.y - hh - 0.02);
       const c = cells(player.pos.x, player.pos.y, player.pos.z);
-      if (sign > 0 && worldRef.isSolid(c.x0, feet, c.z0)) player.onGround = true;
-      if (sign < 0) {
-        const head = Math.floor(player.pos.y + hh + 0.02);
-        if (worldRef.isSolid(c.x0, head, c.z0)) player.onGround = true;
+      const level = sign > 0 ? Math.floor(player.pos.y - hh - 0.02) : Math.floor(player.pos.y + hh + 0.02);
+      if (
+        worldRef.isSolid(c.x0, level, c.z0) ||
+        worldRef.isSolid(c.x1, level, c.z0) ||
+        worldRef.isSolid(c.x0, level, c.z1) ||
+        worldRef.isSolid(c.x1, level, c.z1)
+      ) {
+        player.onGround = true;
       }
     }
 

@@ -4,7 +4,7 @@
 //
 // ?seed=N fixes the world. ?shot=start|play|twist|end stages that scene, paints it twice and sets
 // window.__shotReady for a screenshot.
-import { STEP, WORLD } from './config.js';
+import { STEP } from './config.js';
 import { createAudio } from './audio.js';
 import { createGame, MODE } from './game.js';
 import { createHud } from './hud.js';
@@ -30,6 +30,7 @@ const gameApi = createGame(world, {
   onPlace: () => audio.placeBlock(),
   onCollect: (count) => audio.collect(count),
   onFlip: (dir) => audio.flip(dir < 0),
+  onWarn: () => audio.warn(),
   onWin: () => {
     audio.win();
     input?.releaseLock();
@@ -45,12 +46,13 @@ const gameApi = createGame(world, {
 const game = gameApi.game;
 
 const renderer = createRenderer(canvas, world, seed);
-renderer.setHeldType(gameApi.selectedType());
 renderer.rebuild(Infinity);
 const hud = createHud(game);
 
 function setMode(mode) {
   game.mode = mode;
+  // The pad fades when the game is not being played: the isles waiting, not the isles droning.
+  audio.setActive(mode === MODE.play);
   hud.update();
 }
 
@@ -58,7 +60,6 @@ function beginRun() {
   audio.start();
   gameApi.start();
   input?.requestLock();
-  renderer.setHeldType(gameApi.selectedType());
   hud.update();
 }
 
@@ -104,12 +105,27 @@ function wireScreens() {
       restartRun();
     }
     if (event.code === 'Escape' && game.mode === MODE.play) setMode(MODE.paused);
+    if (event.code === 'KeyM') {
+      const muted = audio.toggleMute();
+      gameApi.say(muted ? 'Sound off' : 'Sound on', 1.2);
+    }
+  });
+
+  // Leaving the tab pauses the run: the clock and the void both wait rather than take a player
+  // who looked away for a second.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && game.mode === MODE.play) setMode(MODE.paused);
+  });
+  // A lost WebGL context leaves a black canvas; say why rather than leaving the player guessing.
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    gameApi.say('Graphics context lost — reload the page to rebuild the isles', 10);
+    if (game.mode === MODE.play) setMode(MODE.paused);
   });
 }
 
 function runShot(name) {
   stageShot(name, gameApi);
-  renderer.setHeldType(gameApi.selectedType());
   renderer.rebuild(Infinity);
   hud.update();
   let painted = 0;
@@ -123,14 +139,21 @@ function runShot(name) {
 }
 
 function runGame() {
-  input = createInput(canvas, (locked) => {
-    if (locked) {
-      if (game.mode === MODE.title) beginRun();
-      else if (game.mode === MODE.paused) setMode(MODE.play);
-    } else if (game.mode === MODE.play) {
-      setMode(MODE.paused);
-    }
-  });
+  input = createInput(
+    canvas,
+    (locked) => {
+      if (locked) {
+        if (game.mode === MODE.title) beginRun();
+        else if (game.mode === MODE.paused) setMode(MODE.play);
+      } else if (game.mode === MODE.play) {
+        setMode(MODE.paused);
+      }
+    },
+    () => {
+      // Pointer lock was refused: keys still work, but the mouse cannot turn the head.
+      gameApi.say('Mouse look needs pointer lock — click the isles again', 3);
+    },
+  );
   wireScreens();
 
   let accumulator = 0;
@@ -152,7 +175,6 @@ function runGame() {
       steps += 1;
     }
     if (steps === 6) accumulator = 0;
-    renderer.setHeldType(gameApi.selectedType());
     renderer.rebuild(2);
     renderer.draw(game, dt);
     hud.update();

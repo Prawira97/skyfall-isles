@@ -1,7 +1,7 @@
 // The world: seeded procedural floating islands, block storage in 16-block chunks, shards and
 // flip-pads, plus the voxel ray that breaking and placing aim with. No rendering and no input.
 import { BLOCKS, CHUNK, WORLD } from './config.js';
-import { createRandom, hash2, noise2 } from './random.js';
+import { createRandom, fbm2, hash2, noise2 } from './random.js';
 
 const key = (x, y, z) => `${x},${y},${z}`;
 const chunkKey = (cx, cy, cz) => `${cx},${cy},${cz}`;
@@ -85,7 +85,7 @@ export function createWorld(seed) {
         if (d > 1) continue;
         const fall = Math.sqrt(1 - d);
         // Two noise octaves bend the rim and the depth so no island is a clean ellipsoid.
-        const wobble = 0.74 + 0.42 * noise2(seed, x + index * 97, z, 6, salt) + 0.14 * noise2(seed, x, z - 41, 2.5, salt + 3);
+        const wobble = 0.74 + 0.42 * fbm2(seed, x + index * 97, z, 6, salt) + 0.14 * noise2(seed, x, z - 41, 2.5, salt + 3);
         const top = Math.round(plan.cy + plan.ry * fall * wobble);
         const thick = Math.max(2, Math.round(plan.ry * 1.35 * fall * (0.5 + 0.7 * noise2(seed, x, z, 4, salt + 8))));
         const bottom = top - thick + 1;
@@ -215,6 +215,13 @@ export function createWorld(seed) {
   addPad(islands.find((i) => i.id === 'reed-up').cx - 2, islands.find((i) => i.id === 'reed-up').cz + 1, true);
 
   // --- sky-shards: three on low island tops, three hanging under high islands -------------------
+  /** Hang one shard over (or under) a surface, nudged into open air if a tree grows around it. */
+  function addShard(x, z, surface, high) {
+    let y = surface + (high ? -1.55 : 1.55);
+    for (let i = 0; i < 5 && isSolid(x, Math.floor(y), z); i += 1) y += high ? -1 : 1;
+    shards.push({ id: shards.length, x: x + 0.5, y, z: z + 0.5, under: high, taken: false });
+  }
+
   const shardPlan = [
     { island: 'heart', dx: 6, dz: -4, high: false },
     { island: 'ember', dx: -3, dz: 4, high: false },
@@ -229,27 +236,15 @@ export function createWorld(seed) {
     const z = island.cz + p.dz;
     const surface = surfaceIn(island, x, z, p.high);
     if (surface === null) continue;
-    shards.push({
-      id: shards.length,
-      x: x + 0.5,
-      y: surface + (p.high ? -1.55 : 1.55),
-      z: z + 0.5,
-      taken: false,
-    });
+    addShard(x, z, surface, p.high);
   }
-  // If a planned spot missed, hang the shard over the island centre so there are always 6.
-  while (shards.length < WORLD.shardGoal) {
-    const island = islands[shards.length % islands.length];
+  // A planned spot can miss a bent rim: walk the isles once more and hang the shard over a
+  // centre instead, so a seed is never one shard short of winnable.
+  for (const island of islands) {
+    if (shards.length >= WORLD.shardGoal) break;
     const surface = surfaceIn(island, island.cx, island.cz, island.high);
-    if (surface !== null) {
-      shards.push({
-        id: shards.length,
-        x: island.cx + 0.5,
-        y: surface + (island.high ? -1.55 : 1.55),
-        z: island.cz + 0.5,
-        taken: false,
-      });
-    } else break;
+    const fallback = island.high ? island.cy - island.ry : island.cy + island.ry;
+    addShard(island.cx, island.cz, surface ?? fallback, island.high);
   }
 
   /** Mark every chunk as dirty: the renderer's first build. */
@@ -336,12 +331,27 @@ export function createWorld(seed) {
 
   /** Restore the generated world and put all six shards back. */
   function reset() {
-    markAllDirty();
     blocks.clear();
     for (const [k, v] of baseline) blocks.set(k, v);
     for (const shard of shards) shard.taken = false;
     markAllDirty();
   }
+
+  /** Shards still out there, split by the face of the world they hang on. */
+  function shardFaces() {
+    let top = 0;
+    let under = 0;
+    for (const shard of shards) {
+      if (shard.taken) continue;
+      if (shard.under) under += 1;
+      else top += 1;
+    }
+    return { top, under };
+  }
+
+  // The very first frame needs meshes too: without this the title screen is bare sky until the
+  // first restart, because only reset() would mark chunks dirty.
+  markAllDirty();
 
   return {
     seed,
@@ -362,6 +372,7 @@ export function createWorld(seed) {
     colorOf,
     markAllDirty,
     markChunk,
+    shardFaces,
     reset,
   };
 }

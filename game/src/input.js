@@ -1,6 +1,7 @@
 // Keyboard and mouse: WASD/space held keys, pointer-lock mouse look, click-to-mine/place and the
-// 1-6 hotbar. It only collects input; the game decides what it means.
-export function createInput(canvas, onLockChange) {
+// 1-6 hotbar. It only collects input; the game decides what it means, and main.js decides what a
+// lost pointer lock or a browser that refuses one should do.
+export function createInput(canvas, onLockChange, onLockError) {
   const keys = new Set();
   let lookX = 0;
   let lookY = 0;
@@ -14,13 +15,20 @@ export function createInput(canvas, onLockChange) {
   window.addEventListener('keydown', (track) => {
     if (isTypingTarget(track.target)) return;
     keys.add(track.code);
-    if (/^Digit[1-6]$/.test(track.code)) slotQueued = Number(track.code.slice(5)) - 1;
+    // Leave browser shortcuts alone: Ctrl+R reloads, Cmd+1 switches tabs, and neither is a jump.
+    if (!track.metaKey && !track.ctrlKey && !track.altKey && /^Digit[1-6]$/.test(track.code)) {
+      slotQueued = Number(track.code.slice(5)) - 1;
+    }
     if (track.code === 'Space' || track.code === 'Tab') track.preventDefault();
   });
   window.addEventListener('keyup', (track) => {
     keys.delete(track.code);
   });
+  // A window that loses focus keeps no keys held: nobody should walk into the void while away.
   window.addEventListener('blur', () => keys.clear());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) keys.clear();
+  });
 
   canvas.addEventListener('mousedown', (track) => {
     if (!locked) return;
@@ -40,11 +48,17 @@ export function createInput(canvas, onLockChange) {
     if (!locked) keys.clear();
     onLockChange?.(locked);
   });
+  // A browser can refuse the lock (another lock pending, a sandboxed frame, no user gesture).
+  // Say so instead of leaving the player with a game that quietly ignores the mouse.
+  document.addEventListener('pointerlockerror', () => {
+    locked = false;
+    onLockError?.();
+  });
 
   function requestLock() {
     if (document.pointerLockElement === canvas) return;
     const result = canvas.requestPointerLock?.();
-    if (result && typeof result.catch === 'function') result.catch(() => {});
+    if (result && typeof result.catch === 'function') result.catch(() => onLockError?.());
   }
 
   function releaseLock() {

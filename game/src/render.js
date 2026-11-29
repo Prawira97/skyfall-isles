@@ -1,8 +1,8 @@
 // The renderer: a Three.js scene that turns the world's blocks into chunk meshes (only the faces
 // you can see), paints the sky, shards and flip-pads, and places the camera at the player's eye.
 // It reads game state and never changes it.
-import { BLOCKS, COLORS } from './config.js';
-import { jitter } from './random.js';
+import { BLOCKS, COLORS, WORLD } from './config.js';
+import { createRandom, jitter } from './random.js';
 
 // Three.js ships as a minified UMD build in game/vendor/, loaded by index.html before this module.
 const THREE = window.THREE;
@@ -275,29 +275,29 @@ export function createRenderer(canvas, world, seed) {
   });
 
   // --- far clouds and floating motes ----------------------------------------------------------
+  // Decor is seeded too: ?seed=7 must paint the same sky every time, for screenshots and replays.
+  const decor = createRandom((seed ^ 0x9e3779b9) >>> 0);
   const cloudTexture = softSprite('rgba(255,255,255,0.85)', 'rgba(226,239,255,0.45)', 0.5);
   const clouds = new THREE.Group();
   scene.add(clouds);
   for (let i = 0; i < 16; i += 1) {
     // Soft and far: fading them into the sky keeps the horizon clean instead of a white blot.
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTexture, transparent: true, opacity: 0.1 + Math.random() * 0.14, depthWrite: false, fog: true }));
-    const angle = Math.random() * Math.PI * 2;
-    const radius = 120 + Math.random() * 160;
-    sprite.position.set(Math.cos(angle) * radius, -60 + Math.random() * 170, Math.sin(angle) * radius);
-    const s = 45 + Math.random() * 70;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTexture, transparent: true, opacity: 0.07 + decor() * 0.1, depthWrite: false, fog: true }));
+    const angle = decor() * Math.PI * 2;
+    const radius = 150 + decor() * 140;
+    sprite.position.set(Math.cos(angle) * radius, -50 + decor() * 160, Math.sin(angle) * radius);
+    const s = 40 + decor() * 60;
     sprite.scale.set(s, s * 0.44, 1);
-    sprite.userData.drift = 0.4 + Math.random();
+    sprite.userData.drift = 0.4 + decor();
     clouds.add(sprite);
   }
 
   const moteCount = 320;
   const motePositions = new Float32Array(moteCount * 3);
-  const moteSeed = [];
   for (let i = 0; i < moteCount; i += 1) {
-    motePositions[i * 3] = (Math.random() - 0.5) * 130;
-    motePositions[i * 3 + 1] = -30 + Math.random() * 90;
-    motePositions[i * 3 + 2] = (Math.random() - 0.5) * 130;
-    moteSeed.push(Math.random() * Math.PI * 2);
+    motePositions[i * 3] = (decor() - 0.5) * 130;
+    motePositions[i * 3 + 1] = -30 + decor() * 90;
+    motePositions[i * 3 + 2] = (decor() - 0.5) * 130;
   }
   const moteGeometry = new THREE.BufferGeometry();
   moteGeometry.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
@@ -306,6 +306,15 @@ export function createRenderer(canvas, world, seed) {
     new THREE.PointsMaterial({ color: 0xdcefff, size: 0.13, transparent: true, opacity: 0.55, depthWrite: false, fog: true }),
   );
   scene.add(motes);
+
+  // --- the block under the crosshair gets a thin white outline: mining and placing aim there -----
+  const selection = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
+    new THREE.LineBasicMaterial({ color: COLORS.select, transparent: true, opacity: 0.42, depthWrite: false }),
+  );
+  selection.visible = false;
+  selection.renderOrder = 2;
+  scene.add(selection);
 
   let roll = 0;
   let elapsed = 0;
@@ -338,6 +347,16 @@ export function createRenderer(canvas, world, seed) {
     else roll += (targetRoll - roll) * Math.min(1, dt * 5.5);
     camera.rotateZ(roll);
 
+    // Outline what the crosshair would act on, so a build never lands somewhere unexpected.
+    selection.visible = false;
+    if (game.mode === 'play') {
+      const hit = world.raycast({ x: p.pos.x, y: eye, z: p.pos.z }, forward, WORLD.reach);
+      if (hit) {
+        selection.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+        selection.visible = true;
+      }
+    }
+
     sky.position.copy(camera.position);
     motes.rotation.y += dt * 0.008;
     for (const c of clouds.children) {
@@ -369,9 +388,6 @@ export function createRenderer(canvas, world, seed) {
 
   scene.add(camera);
 
-  // The hotbar is drawn by the HUD; the camera stays clear so the world fills the frame.
-  function setHeldType() {}
-
   return {
     renderer,
     scene,
@@ -379,7 +395,6 @@ export function createRenderer(canvas, world, seed) {
     draw,
     resize,
     rebuild,
-    setHeldType,
     get chunkCount() {
       return chunks.size;
     },

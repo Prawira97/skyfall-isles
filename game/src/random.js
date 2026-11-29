@@ -37,6 +37,17 @@ export function noise2(seed, x, z, scale = 8, salt = 0) {
   return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
 }
 
+/**
+ * Two octaves of `noise2` in [0, 1): the broad shape plus a finer wobble, which is all an
+ * island rim needs. Kept here so world.js stays about blocks, not about noise.
+ */
+export function fbm2(seed, x, z, scale = 8, salt = 0, persistence = 0.5) {
+  const broad = noise2(seed, x, z, scale, salt);
+  const fine = noise2(seed, x, z, Math.max(1, scale / 3), salt + 1);
+  const value = broad + (fine - 0.5) * persistence;
+  return value < 0 ? 0 : value > 1 ? 1 : value;
+}
+
 /** Integer hash for face colour jitter, in [-1, 1]. */
 export function jitter(seed, x, y, z, salt = 0) {
   return hash2(seed, (x * 73856093) ^ (y * 19349663) ^ (z * 83492791), salt, 7) * 2 - 1;

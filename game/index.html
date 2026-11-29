@@ -44,6 +44,18 @@
   #flipbox.flipped #flipfill { background: linear-gradient(90deg, var(--gold), #ff9f6b); }
   #countdown { font-family: var(--mono); font-size: 15px; letter-spacing: 0.06em; }
   #countdown span { color: var(--muted); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; margin-right: 7px; }
+  /* The last seconds before a turn: the card warms and names it, so nobody is mid-build blind. */
+  #flipwarn { height: 0; overflow: hidden; opacity: 0; font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--rose); transition: height 0.16s, opacity 0.16s; }
+  #flipbox.danger #flipwarn { height: 13px; opacity: 1; margin-top: 5px; }
+  #flipbox.danger #flipfill { background: linear-gradient(90deg, var(--rose), var(--gold)); }
+  #flipbox.danger { border-color: rgba(255, 138, 122, 0.5); animation: warnpulse 0.9s ease-in-out infinite; }
+  @keyframes warnpulse {
+    0%, 100% { box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); }
+    50% { box-shadow: 0 8px 34px rgba(255, 138, 122, 0.34); }
+  }
+  @media (prefers-reduced-motion: reduce) { #flipbox.danger { animation: none; } }
+
+  #shardsplit { margin-top: 5px; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 
   #altbox { padding: 11px 16px; text-align: right; min-width: 132px; }
   #altbox .label { font-size: 10px; letter-spacing: 0.2em; color: var(--muted); text-transform: uppercase; }
@@ -79,6 +91,7 @@
   #controls b { color: var(--text); font-family: var(--mono); font-weight: 600; }
   #controls div { border-top: 1px solid rgba(255, 255, 255, 0.09); padding-top: 6px; }
   .credit { margin-top: 30px; font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase; color: rgba(170, 193, 218, 0.6); }
+  .hint { margin-top: 14px; font-size: 11px; letter-spacing: 0.06em; color: rgba(199, 218, 240, 0.85); }
 
   #endscreen h1 { font-size: clamp(38px, 5.5vw, 64px); }
   #endscreen .tagline { margin-top: 12px; }
@@ -111,11 +124,13 @@
         <i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i>
         <span id="shardcount">0<small>/6</small></span>
       </div>
+      <div id="shardsplit">3 above · 3 under</div>
     </div>
     <div id="flipbox" class="panel">
       <div id="gracard"><span id="gravArrow">↓</span><span id="gravLabel">Gravity down</span></div>
       <div id="flipbar"><div id="flipfill"></div></div>
       <div id="countdown"><span>next flip</span><b id="flipsecs">40</b>s</div>
+      <div id="flipwarn"></div>
     </div>
     <div id="altbox" class="panel">
       <span class="label">Altitude</span>
@@ -143,6 +158,7 @@
     <div><b>1 – 6</b> — pick a block</div>
     <div><b>R</b> — restart the run</div>
     <div><b>Esc</b> — pause / free the mouse</div>
+    <div><b>M</b> — mute the sound</div>
     <div><b>Flip pads</b> — turn gravity early</div>
   </div>
   <div class="credit">All art, sound and code made for this build · no network at runtime</div>
@@ -150,7 +166,7 @@
 
 <div id="pause" class="overlay hidden">
   <h1>Paused</h1>
-  <p class="tagline">The isles wait. Click resume, or press Esc again.</p>
+  <p class="tagline">The isles wait. The clock is stopped too — click resume, or press Esc again.</p>
   <button id="resumebtn">Resume</button>
 </div>
 
@@ -161,8 +177,10 @@
     <div class="stat gold"><span class="k">Score</span><span class="v" id="endscore">0</span></div>
     <div class="stat"><span class="k">Shards</span><span class="v" id="endshards">0/6</span></div>
     <div class="stat"><span class="k">Time</span><span class="v" id="endtime">0:00</span></div>
+    <div class="stat"><span class="k">Flips</span><span class="v" id="endflips">0</span></div>
   </div>
   <button id="restartbtn">Restart (R)</button>
+  <div class="hint">Press R, or click anywhere, for a fresh set of isles</div>
 </div>
 
 <script src="./vendor/three.min.js"></script>

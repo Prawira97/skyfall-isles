@@ -21,9 +21,21 @@ export const WORLD = {
   voidHigh: 78,
   reach: 6.5,
   flipSeconds: 40,
+  // How long before the turn the HUD warns and a tick sounds, so nobody is caught mid-build.
+  flipWarn: 6,
   padCooldown: 1.6,
+  padRadius: 1.7,
+  padVertical: 2.5,
   shardGoal: 6,
   shardRadius: 1.35,
+};
+
+// Mouse look: radians of turn per pixel of mouse movement, how far the head can tilt, and the most
+// pixels one frame may act on — a pointer-lock re-acquire can hand the browser one enormous jump.
+export const LOOK = {
+  sensitivity: 0.0022,
+  maxPitch: 1.45,
+  maxStep: 90,
 };
 
 export const PLAYER = {
@@ -36,6 +48,10 @@ export const PLAYER = {
   jump: 9.4,
   terminal: 30,
   spawnClear: 3.2,
+  // Grace on the edge of a ledge, and a press that lands just before touching down:
+  // the two small mercies that make jumping feel right instead of merely working.
+  coyote: 0.1,
+  jumpBuffer: 0.12,
 };
 
 export const COLORS = {
@@ -48,4 +64,5 @@ export const COLORS = {
   shardGlow: 0xffbe3c,
   pad: 0x53f0c8,
   void: 0x0d1322,
+  select: 0xffffff,
 };

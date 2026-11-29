@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=start&seed=7", "scene": "Title screen over the spawn isle, gravity still down" },
-  { "name": "2-play.jpg", "query": "?shot=play&seed=7", "scene": "Upright play: two shards collected, the third on the grass ahead, the high isle overhead" },
+  { "name": "1-cover.jpg", "query": "?shot=start&seed=7", "scene": "Title screen over the spawn isle, with the underside of the high isle hanging above the horizon" },
+  { "name": "2-play.jpg", "query": "?shot=play&seed=7", "scene": "Upright on the spawn isle: the third shard ahead, two collected, the isle of Ember and its underside twin beyond" },
   { "name": "3-twist.jpg", "query": "?shot=twist&seed=7", "scene": "Gravity up: drifting toward the underside of the high isle, a skywood deck and crystal lamps built there" },
-  { "name": "4-end.jpg", "query": "?shot=end&seed=7", "scene": "Win screen: all six shards, score and time, restart" }
+  { "name": "4-end.jpg", "query": "?shot=end&seed=7", "scene": "Win screen: all six shards, score, time and flips, with the restart hint" }
 ]

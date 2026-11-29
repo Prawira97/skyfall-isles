@@ -1,10 +1,12 @@
 // All sound is synthesised with WebAudio: oscillator blips for mining, placing and shards, a
-// sweeping tone for the flip, and a slow two-voice pad underneath. No files, no network.
+// ticking warning before a turn, a sweeping tone for the flip itself, and a slow three-voice pad
+// underneath. No files, no network; M mutes it and the pad ducks while the game is paused.
 export function createAudio() {
   let ctx = null;
   let master = null;
   let padGain = null;
   let started = false;
+  let muted = false;
 
   function ensure() {
     if (ctx) {
@@ -15,7 +17,7 @@ export function createAudio() {
     if (!AudioCtx) return null;
     ctx = new AudioCtx();
     master = ctx.createGain();
-    master.gain.value = 0.6;
+    master.gain.value = muted ? 0.0001 : 0.6;
     master.connect(ctx.destination);
     return ctx;
   }
@@ -103,6 +105,12 @@ export function createAudio() {
     blip(base * 2, 0.6, 'triangle', 0.04, base * 3, 0.1);
   }
 
+  /** A short high tick, once a second, while the flip countdown runs out. */
+  function warn() {
+    if (!ensure()) return;
+    blip(880, 0.07, 'square', 0.035, 660);
+  }
+
   /** The turn: a falling/rising sweep that lands on the other side. */
   function flip(up) {
     if (!ensure()) return;
@@ -122,5 +130,39 @@ export function createAudio() {
     blip(110, 1.4, 'sine', 0.08, 40, 0.05);
   }
 
-  return { start, breakBlock, placeBlock, collect, flip, win, lose, get ready() { return started; } };
+  /** M: silence everything without tearing the graph down, so unmuting is instant. */
+  function toggleMute() {
+    muted = !muted;
+    if (ctx && master) {
+      const now = ctx.currentTime;
+      master.gain.cancelScheduledValues(now);
+      master.gain.setTargetAtTime(muted ? 0.0001 : 0.6, now, 0.03);
+    }
+    return muted;
+  }
+
+  /** Lower the pad while paused or on the title screen, and bring it back on play. */
+  function setActive(active) {
+    if (!ctx || !padGain) return;
+    padGain.gain.setTargetAtTime(active ? 0.09 : 0.02, ctx.currentTime, 0.4);
+  }
+
+  return {
+    start,
+    breakBlock,
+    placeBlock,
+    collect,
+    warn,
+    flip,
+    win,
+    lose,
+    toggleMute,
+    setActive,
+    get muted() {
+      return muted;
+    },
+    get ready() {
+      return started;
+    },
+  };
 }

@@ -22,7 +22,7 @@ function aimAt(player, x, z, y = null) {
  * A column of `island` with room to stand and a clear view `dir` outward: four cells of headroom
  * on the standing side and five cells of air at eye level ahead. Returns the best-scoring column.
  */
-function findSpot(world, island, high, dir, near = null) {
+function findSpot(world, island, high, dir, near = null, avoid = []) {
   let best = null;
   const eyeOffset = high ? -2 : 2;
   for (const col of island.columns) {
@@ -56,7 +56,9 @@ function findSpot(world, island, high, dir, near = null) {
     if (ahead < 5) continue;
     const edge = Math.hypot((col.x - island.cx) / island.rx, (col.z - island.cz) / island.rz);
     const nearPenalty = near ? Math.hypot(col.x - near.x, col.z - near.z) * 2.2 : 0;
-    const score = ahead * 8 + (high ? -top : top) * 0.25 - Math.abs(edge - 0.62) * 5 - nearPenalty;
+    // Standing inside a shard puts its octahedron across the whole lens: keep a polite distance.
+    const onShard = avoid.some((p) => Math.hypot(col.x + 0.5 - p.x, col.z + 0.5 - p.z) < 6);
+    const score = ahead * 8 + (high ? -top : top) * 0.25 - Math.abs(edge - 0.62) * 5 - nearPenalty - (onShard ? 80 : 0);
     if (!best || score > best.score) best = { x: col.x, z: col.z, top, score };
   }
   const fallback = island.columns[0] ?? { x: island.cx, z: island.cz, top: island.cy };
@@ -134,6 +136,8 @@ export function stageShot(name, api) {
       // island over spawn, where a deck and three crystal lamps are already built.
       game.gravitySign = -1;
       game.flipTimer = 21;
+      game.flipCount = 1;
+      game.warning = false;
       game.shards = 3;
       world.shards.slice(0, 3).forEach((s) => { s.taken = true; });
       game.selected = slotOf(4);
@@ -157,29 +161,35 @@ export function stageShot(name, api) {
       return api;
     }
 
-    // Upright on a knoll near the shard still on the spawn island, two already collected.
+    // Upright on the spawn isle: the third shard hangs just ahead, and past it the low isle of
+    // Ember with its underside twin above it. One frame holds the shard, the near rim, the far
+    // isle and the far side of the world.
     world.shards[1].taken = true;
     world.shards[2].taken = true;
     const shard = world.shards[0];
-    const out = { x: shard.x - heart.cx, z: shard.z - heart.cz };
-    const outLen = Math.hypot(out.x, out.z) || 1;
-    const dir = { x: out.x / outLen, z: out.z / outLen };
-    const spot = findSpot(world, heart, false, dir, { x: shard.x - dir.x * 5, z: shard.z - dir.z * 5 });
+    const far = { x: 30, z: -18 };
+    const toFar = { x: far.x - shard.x, z: far.z - shard.z };
+    const farLen = Math.hypot(toFar.x, toFar.z) || 1;
+    const dir = { x: toFar.x / farLen, z: toFar.z / farLen };
+    const spot = findSpot(world, heart, false, dir, { x: shard.x - dir.x * 7, z: shard.z - dir.z * 7 });
     standOn(game, player, world, spot.x, spot.z, false);
-    // A step off the shard: it sits in the lower third, the isles and the sky above it.
-    aimAt(player, shard.x, shard.z);
-    player.yaw -= 0.2;
-    player.pitch = -0.08;
+    // Aim at the shard, then lift and turn a touch: the shard sits right of the crosshair in the
+    // lower third, the high isle's underside fills the top, the far isle rests on the horizon.
+    aimAt(player, shard.x, shard.z, shard.y + 0.4);
+    player.pitch = Math.min(1.35, player.pitch + 0.22);
+    player.yaw -= 0.1;
     game.flipTimer = 27;
+    game.warning = false;
     game.shards = 2;
     game.score = 540;
-    game.message = 'Sky-shard 2 of 6';
-    game.messageTime = 2.4;
+    game.message = '';
+    game.messageTime = 0;
 
     if (name === 'end') {
       game.shards = WORLD.shardGoal;
       world.shards.forEach((s) => { s.taken = true; });
       game.score = 2140;
+      game.flipCount = 4;
       game.mode = MODE.won;
       game.wonAt = game.time;
       game.messageTime = 0;
@@ -192,7 +202,7 @@ export function stageShot(name, api) {
   game.mode = MODE.title;
   const dir = { x: 0.8, y: 0, z: -0.6 };
   const near = { x: heart.cx + dir.x * 6, z: heart.cz + dir.z * 6 };
-  const spot = findSpot(world, heart, false, dir, near);
+  const spot = findSpot(world, heart, false, dir, near, world.shards);
   standOn(game, player, world, spot.x, spot.z, false);
   aimAt(player, spot.x + dir.x * 12, spot.z + dir.z * 12);
   player.pitch = 0.18;

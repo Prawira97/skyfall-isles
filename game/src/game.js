@@ -1,6 +1,6 @@
 // The rules of Skyfall Isles: walking, mining, building, collecting shards, the gravity clock and
 // its pads, winning and falling out of the world. It owns the state the HUD and renderer read.
-import { BLOCKS, HOTBAR, PLAYER, WORLD } from './config.js';
+import { BLOCKS, HOTBAR, LOOK, WORLD } from './config.js';
 import { createPlayer } from './player.js';
 
 export const MODE = { title: 'title', play: 'play', paused: 'paused', won: 'won', lost: 'lost' };
@@ -15,6 +15,8 @@ export function createGame(world, hooks = {}) {
     gravitySign: 1,
     shards: 0,
     flipTimer: WORLD.flipSeconds,
+    flipCount: 0,
+    warning: false,
     padCooldown: 0,
     time: 0,
     score: 0,
@@ -40,6 +42,8 @@ export function createGame(world, hooks = {}) {
     game.shards = 0;
     game.gravitySign = 1;
     game.flipTimer = WORLD.flipSeconds;
+    game.flipCount = 0;
+    game.warning = false;
     game.padCooldown = 0;
     game.time = 0;
     game.score = 0;
@@ -47,6 +51,8 @@ export function createGame(world, hooks = {}) {
     game.message = '';
     game.messageTime = 0;
     game.flash = 0;
+    game.wonAt = 0;
+    game.lostAt = 0;
     game.mode = MODE.play;
     respawn(world.spawn);
     hooks.onRestart?.();
@@ -64,11 +70,18 @@ export function createGame(world, hooks = {}) {
     game.gravitySign *= -1;
     flipGravity(game.gravitySign);
     game.flipTimer = WORLD.flipSeconds;
+    game.flipCount += 1;
+    game.warning = false;
     game.padCooldown = WORLD.padCooldown;
     game.flash = 1;
     game.score += 25;
     say(game.gravitySign < 0 ? 'Gravity flips up — you fall toward the clouds' : 'Gravity flips down — hold on', 2.6);
     hooks.onFlip?.(game.gravitySign, reason);
+  }
+
+  /** Where the player's eyes are: the ray for mining and placing starts here. */
+  function eyePoint() {
+    return { x: player.pos.x, y: player.eyeY, z: player.pos.z };
   }
 
   function cameraDir() {
@@ -82,24 +95,35 @@ export function createGame(world, hooks = {}) {
 
   /** Mine the block under the crosshair, if it is within reach. */
   function breakBlock() {
-    const eye = player.eyeY !== undefined ? { x: player.pos.x, y: player.eyeY, z: player.pos.z } : player.pos;
-    const hit = world.raycast(eye, cameraDir(), WORLD.reach);
+    const hit = world.raycast(eyePoint(), cameraDir(), WORLD.reach);
     if (!hit) return false;
     if (!world.set(hit.x, hit.y, hit.z, 0)) return false;
     hooks.onBreak?.(hit.type);
     return true;
   }
 
+  /** True when a shard still floats in this cell and a block there would wall it off. */
+  function guardsShard(x, y, z) {
+    for (const shard of world.shards) {
+      if (shard.taken) continue;
+      if (Math.floor(shard.x) === x && Math.floor(shard.y) === y && Math.floor(shard.z) === z) return true;
+    }
+    return false;
+  }
+
   /** Put the selected block on the face under the crosshair, never inside the player. */
   function placeBlock() {
-    const eye = { x: player.pos.x, y: player.eyeY, z: player.pos.z };
-    const hit = world.raycast(eye, cameraDir(), WORLD.reach);
+    const hit = world.raycast(eyePoint(), cameraDir(), WORLD.reach);
     if (!hit) return false;
     const x = hit.x + hit.normal.x;
     const y = hit.y + hit.normal.y;
     const z = hit.z + hit.normal.z;
     if (world.isSolid(x, y, z)) return false;
     if (containsBlock(x, y, z)) return false;
+    if (guardsShard(x, y, z)) {
+      say('A sky-shard hangs there', 1.4);
+      return false;
+    }
     if (!world.set(x, y, z, selectedType())) return false;
     hooks.onPlace?.(selectedType());
     return true;
@@ -136,7 +160,7 @@ export function createGame(world, hooks = {}) {
       const dx = pad.x + 0.5 - player.pos.x;
       const dy = pad.y + (pad.high ? 0.4 : -0.4) - player.pos.y;
       const dz = pad.z + 0.5 - player.pos.z;
-      if (dx * dx + dz * dz < 1.7 * 1.7 && Math.abs(dy) < 2.5) {
+      if (dx * dx + dz * dz < WORLD.padRadius * WORLD.padRadius && Math.abs(dy) < WORLD.padVertical) {
         flip('pad');
         return;
       }
@@ -148,11 +172,13 @@ export function createGame(world, hooks = {}) {
     if (game.mode !== MODE.play) return;
 
     // Look: when the view is rolled upside down the mouse both turns and tilts the other way.
-    const lookScale = 0.0022;
-    const sign = game.gravitySign;
-    player.yaw -= (actions.lookX ?? 0) * lookScale * sign;
-    player.pitch -= (actions.lookY ?? 0) * lookScale * sign;
-    player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+    // Each axis is capped per frame: a lock that re-acquires, or a remote session, can deliver one
+    // jump of several hundred pixels, and the head should never snap round because of it.
+    const lookScale = LOOK.sensitivity * game.gravitySign;
+    const clampStep = (value) => Math.max(-LOOK.maxStep, Math.min(LOOK.maxStep, value));
+    player.yaw -= clampStep(actions.lookX ?? 0) * lookScale;
+    player.pitch -= clampStep(actions.lookY ?? 0) * lookScale;
+    player.pitch = Math.max(-LOOK.maxPitch, Math.min(LOOK.maxPitch, player.pitch));
 
     if (actions.slot !== undefined && actions.slot >= 0) game.selected = actions.slot;
     if (actions.place) placeBlock();
@@ -170,6 +196,12 @@ export function createGame(world, hooks = {}) {
     game.flash = Math.max(0, game.flash - dt * 2.4);
     game.padCooldown = Math.max(0, game.padCooldown - dt);
     game.flipTimer -= dt;
+    // One warning per turn, a few seconds out: enough time to stop building or find a pad.
+    if (!game.warning && game.flipTimer <= WORLD.flipWarn && game.flipTimer > 0) {
+      game.warning = true;
+      say(game.gravitySign > 0 ? 'Gravity is about to turn up' : 'Gravity is about to turn down', 1.8);
+      hooks.onWarn?.(game.gravitySign);
+    }
     if (game.flipTimer <= 0) flip('clock');
 
     checkShards();
@@ -188,6 +220,13 @@ export function createGame(world, hooks = {}) {
     return Math.round(player.pos.y);
   }
 
+  /** Shards left on the tops and under the high isles, for the HUD's running split. */
+  function shardFaces() {
+    return world.shardFaces();
+  }
+  // The HUD reads the state object, so the one derived number it needs hangs off it too.
+  game.shardFaces = shardFaces;
+
   return {
     game,
     player,
@@ -199,6 +238,7 @@ export function createGame(world, hooks = {}) {
     placeBlock,
     cameraDir,
     altitude,
+    shardFaces,
     selectedType,
     say,
   };
