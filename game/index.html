@@ -3,14 +3,169 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pocket Quarry</title>
+<title>Skyfall Isles</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+  :root {
+    --ink: #0a1020;
+    --panel: rgba(10, 17, 34, 0.62);
+    --line: rgba(174, 214, 255, 0.22);
+    --text: #eaf3ff;
+    --muted: #a9bfd9;
+    --gold: #ffd86b;
+    --cyan: #53f0c8;
+    --rose: #ff8a7a;
+    --ui: "Avenir Next", "Trebuchet MS", "Segoe UI", sans-serif;
+    --mono: "SFMono-Regular", "Cascadia Mono", "Consolas", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1322; color: var(--text); font-family: var(--ui); }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  .hidden { display: none !important; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+  #topbar { position: absolute; top: 18px; left: 22px; right: 22px; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(7px); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); }
+
+  #shardbox { padding: 11px 16px 12px; min-width: 214px; }
+  #shardbox .label { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
+  #shardrow { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+  #shardrow .pip { width: 11px; height: 11px; transform: rotate(45deg); border-radius: 2px; border: 1px solid rgba(255, 216, 107, 0.45); background: rgba(255, 216, 107, 0.08); }
+  #shardrow .pip.on { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 10px rgba(255, 216, 107, 0.8); }
+  #shardcount { margin-left: 8px; font-family: var(--mono); font-size: 17px; color: var(--gold); letter-spacing: 0.04em; }
+  #shardcount small { color: var(--muted); font-size: 12px; }
+
+  #flipbox { padding: 10px 18px 12px; text-align: center; min-width: 232px; }
+  #gracard { display: flex; align-items: center; justify-content: center; gap: 9px; }
+  #gravArrow { font-size: 18px; color: var(--cyan); text-shadow: 0 0 12px rgba(83, 240, 200, 0.9); }
+  #gravLabel { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
+  #flipbar { height: 5px; margin: 9px 0 7px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden; }
+  #flipfill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--cyan), #7ad9ff); border-radius: 4px; transition: width 0.12s linear; }
+  #flipbox.flipped #flipfill { background: linear-gradient(90deg, var(--gold), #ff9f6b); }
+  #countdown { font-family: var(--mono); font-size: 15px; letter-spacing: 0.06em; }
+  #countdown span { color: var(--muted); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; margin-right: 7px; }
+
+  #altbox { padding: 11px 16px; text-align: right; min-width: 132px; }
+  #altbox .label { font-size: 10px; letter-spacing: 0.2em; color: var(--muted); text-transform: uppercase; }
+  #alt { display: block; font-family: var(--mono); font-size: 19px; margin-top: 3px; }
+
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; transform: translate(-50%, -50%); opacity: 0.9; }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 4px rgba(0, 0, 0, 0.7); }
+  #crosshair::before { left: 9px; top: 1px; width: 2px; height: 18px; }
+  #crosshair::after { top: 9px; left: 1px; height: 2px; width: 18px; }
+
+  #toast { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); font-size: 17px; letter-spacing: 0.03em; color: var(--text); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85); transition: opacity 0.25s; text-align: center; }
+  #toast .gold { color: var(--gold); }
+
+  #hotbar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 7px; padding: 8px; border-radius: 14px; background: rgba(10, 17, 34, 0.6); border: 1px solid var(--line); backdrop-filter: blur(7px); }
+  .slot { width: 62px; padding: 6px 6px 5px; border-radius: 9px; border: 1px solid transparent; text-align: center; opacity: 0.78; transition: opacity 0.12s, transform 0.12s; }
+  .slot.sel { border-color: rgba(255, 255, 255, 0.65); background: rgba(255, 255, 255, 0.1); opacity: 1; transform: translateY(-3px); }
+  .slot .swatch { width: 26px; height: 26px; margin: 0 auto 4px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, 0.35); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28); }
+  .slot .key { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+  .slot .name { font-size: 10px; letter-spacing: 0.02em; margin-top: 1px; }
+
+  #helpbar { position: absolute; right: 22px; bottom: 22px; font-size: 10px; letter-spacing: 0.13em; text-transform: uppercase; color: rgba(194, 214, 238, 0.75); text-align: right; line-height: 1.7; }
+  #helpbar b { color: var(--text); font-weight: 600; }
+
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 50%, rgba(83, 240, 200, 0.35), rgba(83, 240, 200, 0.02) 62%); }
+
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; background: radial-gradient(circle at 50% 32%, rgba(16, 26, 48, 0.35), rgba(6, 10, 20, 0.82)); text-align: center; padding: 28px; cursor: pointer; }
+  .overlay h1 { margin: 0; font-size: clamp(44px, 7vw, 84px); letter-spacing: 0.18em; font-weight: 800; line-height: 0.95; text-transform: uppercase; text-shadow: 0 6px 40px rgba(0, 0, 0, 0.55); }
+  .overlay h1 .thin { display: block; font-size: 0.36em; letter-spacing: 0.5em; font-weight: 500; color: var(--gold); margin-top: 12px; text-shadow: none; }
+  .tagline { margin: 16px 0 0; font-size: 16px; color: var(--muted); letter-spacing: 0.05em; max-width: 560px; line-height: 1.6; }
+  #playbtn { margin-top: 28px; padding: 14px 36px; font-size: 15px; letter-spacing: 0.24em; text-transform: uppercase; font-weight: 700; color: #06121a; background: linear-gradient(180deg, #8ff8df, #38d3ad); border: none; border-radius: 999px; cursor: pointer; box-shadow: 0 10px 34px rgba(56, 211, 173, 0.35); }
+  #playbtn:hover { filter: brightness(1.08); }
+  #controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 26px; margin-top: 40px; max-width: 720px; font-size: 12px; text-align: left; color: var(--muted); }
+  #controls b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+  #controls div { border-top: 1px solid rgba(255, 255, 255, 0.09); padding-top: 6px; }
+  .credit { margin-top: 30px; font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase; color: rgba(170, 193, 218, 0.6); }
+
+  #endscreen h1 { font-size: clamp(38px, 5.5vw, 64px); }
+  #endscreen .tagline { margin-top: 12px; }
+  #endstats { display: flex; gap: 26px; margin-top: 24px; justify-content: center; }
+  .stat { min-width: 108px; padding: 10px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); }
+  .stat .k { display: block; font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
+  .stat .v { display: block; font-family: var(--mono); font-size: 23px; margin-top: 4px; }
+  .stat.gold .v { color: var(--gold); }
+  #endscreen.won { background: radial-gradient(circle at 50% 34%, rgba(58, 42, 8, 0.4), rgba(6, 10, 20, 0.85)); }
+  #endscreen.lost { background: radial-gradient(circle at 50% 34%, rgba(48, 14, 24, 0.5), rgba(4, 7, 14, 0.9)); }
+  #restartbtn { pointer-events: auto; margin-top: 28px; padding: 13px 32px; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 700; color: #0b1524; background: var(--text); border: none; border-radius: 999px; cursor: pointer; }
+  #resumebtn { pointer-events: auto; margin-top: 22px; padding: 12px 30px; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 700; color: #06121a; background: var(--cyan); border: none; border-radius: 999px; cursor: pointer; }
+  #pause h1 { font-size: 42px; letter-spacing: 0.3em; }
+  #pause { cursor: default; }
+
+  @media (max-width: 820px) {
+    #controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #helpbar { display: none; }
+  }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Pocket Quarry: dig through the block ground, place blocks and bring up six gems"></canvas>
+<canvas id="game" aria-label="Skyfall Isles: a floating voxel world where gravity flips every forty seconds"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div id="shardbox" class="panel">
+      <div class="label">Sky-shards</div>
+      <div id="shardrow">
+        <i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i>
+        <span id="shardcount">0<small>/6</small></span>
+      </div>
+    </div>
+    <div id="flipbox" class="panel">
+      <div id="gracard"><span id="gravArrow">↓</span><span id="gravLabel">Gravity down</span></div>
+      <div id="flipbar"><div id="flipfill"></div></div>
+      <div id="countdown"><span>next flip</span><b id="flipsecs">40</b>s</div>
+    </div>
+    <div id="altbox" class="panel">
+      <span class="label">Altitude</span>
+      <span id="alt">0 m</span>
+    </div>
+  </div>
+  <div id="crosshair"></div>
+  <div id="toast"></div>
+  <div id="hotbar"></div>
+  <div id="helpbar"><b>WASD</b> move · <b>Space</b> jump<br><b>LMB</b> mine · <b>RMB</b> place<br><b>1-6</b> blocks · <b>Esc</b> pause</div>
+</div>
+
+<div id="flash"></div>
+
+<div id="title" class="overlay">
+  <h1>Skyfall<span class="thin">Isles</span></h1>
+  <p class="tagline">Six sky-shards are scattered across the floating isles — <b>on both faces of the world</b>. Every forty seconds gravity turns over. Fall up, keep building, and find them all.</p>
+  <button id="playbtn">Click to play</button>
+  <div id="controls">
+    <div><b>W A S D</b> — walk</div>
+    <div><b>Mouse</b> — look (pointer lock)</div>
+    <div><b>Space</b> — jump</div>
+    <div><b>Left click</b> — mine a block</div>
+    <div><b>Right click</b> — place a block</div>
+    <div><b>1 – 6</b> — pick a block</div>
+    <div><b>R</b> — restart the run</div>
+    <div><b>Esc</b> — pause / free the mouse</div>
+    <div><b>Flip pads</b> — turn gravity early</div>
+  </div>
+  <div class="credit">All art, sound and code made for this build · no network at runtime</div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <h1>Paused</h1>
+  <p class="tagline">The isles wait. Click resume, or press Esc again.</p>
+  <button id="resumebtn">Resume</button>
+</div>
+
+<div id="endscreen" class="overlay hidden">
+  <h1 id="endtitle">Run complete</h1>
+  <p class="tagline" id="endbody"></p>
+  <div id="endstats">
+    <div class="stat gold"><span class="k">Score</span><span class="v" id="endscore">0</span></div>
+    <div class="stat"><span class="k">Shards</span><span class="v" id="endshards">0/6</span></div>
+    <div class="stat"><span class="k">Time</span><span class="v" id="endtime">0:00</span></div>
+  </div>
+  <button id="restartbtn">Restart (R)</button>
+</div>
+
+<script src="./vendor/three.min.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

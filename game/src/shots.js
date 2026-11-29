@@ -1,78 +1,201 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one starts a fresh world from the seed
-// and plays the real rules forward: the digger walks, digs a shaft down toward the nearest gems and
-// builds a few blocks (the sand falls, as the twist says), so the same seed always gives the same frame.
-import { GEM, LAVA, STEP } from './config.js';
-import { MODE_PLAY, MODE_TITLE } from './game.js';
+// The scenes behind ?shot=start|play|twist|end. Each one builds a fresh world from the seed, plays
+// the real rules forward by hand (mine, build, collect, flip) and leaves the game in the state the
+// screenshot should show, so every capture is a genuine render of the game.
+import { HOTBAR, PLAYER, WORLD } from './config.js';
+import { MODE } from './game.js';
 
-/** Hold the controls for `seconds` of play. */
-function play(game, seconds, controls) {
-  for (let t = 0; t < seconds; t += STEP) game.step(STEP, { move: 0, jump: false, slot: -1, dig: false, place: false, mouse: { x: 0, y: 0 }, ...controls });
+/** Which hotbar slot holds `type`. */
+function slotOf(type) {
+  return Math.max(0, HOTBAR.indexOf(type));
 }
 
-/** Dig straight down under the digger (both columns its body stands on) `depth` tiles, a tile at a time, falling as it goes. */
-function digDown(game, depth) {
-  for (let i = 0; i < depth; i += 1) {
-    const b = game.player.body;
-    const y = Math.floor(b.y + 1.75);
-    game.digAt(Math.floor(b.x), y);
-    game.digAt(Math.floor(b.x + 0.74), y);
-    play(game, 0.3, {});
-  }
-}
-
-/** Dig the cells beside the digger, `steps` columns toward `side` (-1 or 1), walking into the gap. */
-function tunnel(game, side, steps) {
-  for (let i = 0; i < steps; i += 1) {
-    const b = game.player.body;
-    const x = Math.floor(b.x + 0.35) + side;
-    const y = Math.floor(b.y + 1.2);
-    game.digAt(x, y);
-    game.digAt(x, y - 1);
-    play(game, 0.1, { move: side });
+/** Aim the player at a world point, yaw and pitch together. */
+function aimAt(player, x, z, y = null) {
+  player.yaw = Math.atan2(-(x - player.pos.x), -(z - player.pos.z));
+  if (y !== null) {
+    const flat = Math.hypot(x - player.pos.x, z - player.pos.z);
+    player.pitch = Math.max(-1.4, Math.min(1.4, Math.atan2(y - player.eyeY, flat)));
   }
 }
 
 /**
- * Set `game` to the named scene (start, play or end; any other name is start), returning the best time
- * the screen shows.
+ * A column of `island` with room to stand and a clear view `dir` outward: four cells of headroom
+ * on the standing side and five cells of air at eye level ahead. Returns the best-scoring column.
  */
-export function stageShot(name, game) {
-  game.reset();
-  if (name !== 'play' && name !== 'end') {
-    game.run.mode = MODE_TITLE;
-    return 0;
+function findSpot(world, island, high, dir, near = null) {
+  let best = null;
+  const eyeOffset = high ? -2 : 2;
+  for (const col of island.columns) {
+    const top = high ? col.bottom : col.top;
+    let clear = true;
+    for (let i = 1; i <= 4; i += 1) {
+      if (world.isSolid(col.x, top + (high ? -i : i), col.z)) {
+        clear = false;
+        break;
+      }
+    }
+    if (!clear) continue;
+    // Open air all round the lens, not just ahead: no canopy or mound crowding the frame.
+    let crowded = false;
+    for (let dx = -3; dx <= 3 && !crowded; dx += 1) {
+      for (let dz = -3; dz <= 3; dz += 1) {
+        if (dx * dx + dz * dz > 9) continue;
+        if (world.isSolid(col.x + dx, top + eyeOffset, col.z + dz)) {
+          crowded = true;
+          break;
+        }
+      }
+    }
+    if (crowded) continue;
+    let ahead = 0;
+    for (let d = 1; d <= 6; d += 1) {
+      const x = Math.round(col.x + dir.x * d);
+      const z = Math.round(col.z + dir.z * d);
+      if (!world.isSolid(x, top + eyeOffset, z)) ahead += 1;
+    }
+    if (ahead < 5) continue;
+    const edge = Math.hypot((col.x - island.cx) / island.rx, (col.z - island.cz) / island.rz);
+    const nearPenalty = near ? Math.hypot(col.x - near.x, col.z - near.z) * 2.2 : 0;
+    const score = ahead * 8 + (high ? -top : top) * 0.25 - Math.abs(edge - 0.62) * 5 - nearPenalty;
+    if (!best || score > best.score) best = { x: col.x, z: col.z, top, score };
   }
-  game.run.mode = MODE_PLAY;
-  play(game, 0.5, {});
-  // Walk to the column above the shallowest gem and dig down to its row, then tunnel to it.
-  const b = game.player.body;
-  const gems = game.world.state.gems.slice().sort((p, q) => p[1] - q[1] || Math.abs(p[0] - b.x) - Math.abs(q[0] - b.x));
-  const [gx, gy] = gems[0];
-  const side = gx > b.x ? 1 : -1;
-  for (let i = 0; i < 400 && Math.floor(game.player.body.x + 0.35) !== gx - side * 3; i += 1) play(game, 0.05, { move: side, jump: true });
-  play(game, 0.6, {});
-  digDown(game, Math.max(0, gy - Math.floor(game.player.body.y + 1.7) + 1));
-  tunnel(game, side, 4);
-  if (game.world.get(gx, gy) === GEM) game.digAt(gx, gy);
-  // Build a short stair back up: dirt, then sand on it, which holds; sand placed over the gap would drop.
-  game.run.slot = 0;
-  const px = Math.floor(game.player.body.x + 0.35) - side;
-  const py = Math.floor(game.player.body.y);
-  game.placeAt(px, py);
-  game.run.slot = 1;
-  game.placeAt(px, py - 1);
-  play(game, 1.2, {});
-  game.run.time += 71;
-  game.run.message = `Gem ${game.run.gems} of 6`;
-  if (name === 'end') {
-    // Head for the nearest lava pool and dig down into it, as a greedy digger does: the run ends in the lava.
-    let lavaX = -1;
-    for (let x = 0; x < game.world.width; x += 1) if (game.world.get(x, game.world.height - 3) === LAVA && (lavaX < 0 || Math.abs(x - game.player.body.x) < Math.abs(lavaX - game.player.body.x))) lavaX = x;
-    const way = lavaX > game.player.body.x ? 1 : -1;
-    for (let i = 0; i < 60 && (lavaX + 0.5 - (game.player.body.x + 0.375)) * way > 0.5; i += 1) tunnel(game, way, 1);
-    for (let i = 0; i < 60 && game.run.mode === MODE_PLAY; i += 1) digDown(game, 1);
-    game.run.time += 40;
-  }
-  return 0;
+  const fallback = island.columns[0] ?? { x: island.cx, z: island.cz, top: island.cy };
+  return best ?? { x: fallback.x, z: fallback.z, top: fallback.top, fallback: true };
 }
 
+/** Put the player on a surface: `high` means hanging under a block, feet-up. */
+function standOn(game, player, world, x, z, high) {
+  const surface = world.surfaceAt(x, z, high);
+  if (surface === null) return false;
+  player.gravitySign = game.gravitySign;
+  player.pos.x = x + 0.5;
+  player.pos.z = z + 0.5;
+  player.pos.y = high ? surface - PLAYER.height / 2 - 0.02 : surface + 1 + PLAYER.height / 2 + 0.02;
+  player.vel.x = 0;
+  player.vel.y = 0;
+  player.vel.z = 0;
+  player.onGround = true;
+  player.eyeY = player.pos.y - game.gravitySign * (PLAYER.height / 2 - PLAYER.eye);
+  return true;
+}
+
+/**
+ * A skywood deck hung under the rim of a high island, seven by five, with crystal lamps on its
+ * outer edge: the kind of thing a player builds once gravity turns over.
+ */
+function buildDeck(world, island, dir) {
+  const perp = { x: -dir.z, z: dir.x };
+  let anchor = null;
+  for (const col of island.columns) {
+    const edge = Math.hypot((col.x - island.cx) / island.rx, (col.z - island.cz) / island.rz);
+    if (edge < 0.42 || edge > 0.6) continue;
+    const proj = (col.x - island.cx) * dir.x + (col.z - island.cz) * dir.z;
+    if (proj <= 0) continue;
+    if (!anchor || col.bottom < anchor.bottom) anchor = col;
+  }
+  if (!anchor) return null;
+  const deckY = anchor.bottom - 1;
+  for (let a = -3; a <= 3; a += 1) {
+    for (let b = -2; b <= 2; b += 1) {
+      const x = Math.round(anchor.x + perp.x * a + dir.x * b);
+      const z = Math.round(anchor.z + perp.z * a + dir.z * b);
+      if (world.isSolid(x, deckY, z)) continue;
+      world.set(x, deckY, z, 4);
+    }
+  }
+  for (const a of [-3, 3]) {
+    const x = Math.round(anchor.x + perp.x * a + dir.x * 3);
+    const z = Math.round(anchor.z + perp.z * a + dir.z * 3);
+    world.set(x, deckY - 1, z, 6);
+  }
+  world.set(Math.round(anchor.x + dir.x * 3), deckY - 1, Math.round(anchor.z + dir.z * 3), 6);
+  return { x: anchor.x, z: anchor.z, y: deckY };
+}
+
+/**
+ * Stage `name` (start, play, twist or end) on the game API and return it. Unknown names fall back
+ * to start. All positions come from the seed, so the same query always paints the same frame.
+ */
+export function stageShot(name, api) {
+  const game = api.game;
+  const player = api.player;
+  const world = game.world;
+  api.restart();
+  const heart = world.islands.find((i) => i.spawn);
+  const heartUp = world.islands.find((i) => i.id === 'heart-up');
+
+  if (name === 'play' || name === 'twist' || name === 'end') {
+    game.mode = MODE.play;
+    game.time = 103 + Math.floor(world.seed % 60);
+    game.selected = slotOf(1);
+
+    if (name === 'twist') {
+      // Mid-flip: gravity pulls up and the player is drifting toward the underside of the high
+      // island over spawn, where a deck and three crystal lamps are already built.
+      game.gravitySign = -1;
+      game.flipTimer = 21;
+      game.shards = 3;
+      world.shards.slice(0, 3).forEach((s) => { s.taken = true; });
+      game.selected = slotOf(4);
+      game.score = 985;
+      const dir = { x: Math.cos(0.9), z: Math.sin(0.9) };
+      const deck = buildDeck(world, heartUp, dir);
+      const bottom = heartUp.cy - heartUp.ry;
+      player.gravitySign = -1;
+      player.pos.x = heartUp.cx + dir.x * 24 + 0.5;
+      player.pos.z = heartUp.cz + dir.z * 24 + 0.5;
+      player.pos.y = bottom - 3.1;
+      player.vel.x = 0;
+      player.vel.y = 0;
+      player.vel.z = 0;
+      player.onGround = false;
+      player.eyeY = player.pos.y + 0.24;
+      aimAt(player, heartUp.cx, heartUp.cz, bottom + 4);
+      game.message = 'Gravity up — building on the underside';
+      game.messageTime = 3;
+      game.flash = 0.35;
+      return api;
+    }
+
+    // Upright on a knoll near the shard still on the spawn island, two already collected.
+    world.shards[1].taken = true;
+    world.shards[2].taken = true;
+    const shard = world.shards[0];
+    const out = { x: shard.x - heart.cx, z: shard.z - heart.cz };
+    const outLen = Math.hypot(out.x, out.z) || 1;
+    const dir = { x: out.x / outLen, z: out.z / outLen };
+    const spot = findSpot(world, heart, false, dir, { x: shard.x - dir.x * 5, z: shard.z - dir.z * 5 });
+    standOn(game, player, world, spot.x, spot.z, false);
+    // A step off the shard: it sits in the lower third, the isles and the sky above it.
+    aimAt(player, shard.x, shard.z);
+    player.yaw -= 0.2;
+    player.pitch = -0.08;
+    game.flipTimer = 27;
+    game.shards = 2;
+    game.score = 540;
+    game.message = 'Sky-shard 2 of 6';
+    game.messageTime = 2.4;
+
+    if (name === 'end') {
+      game.shards = WORLD.shardGoal;
+      world.shards.forEach((s) => { s.taken = true; });
+      game.score = 2140;
+      game.mode = MODE.won;
+      game.wonAt = game.time;
+      game.messageTime = 0;
+      game.time = 214;
+    }
+    return api;
+  }
+
+  // Title: from a clear spot on the spawn island, out across the isles beyond it.
+  game.mode = MODE.title;
+  const dir = { x: 0.8, y: 0, z: -0.6 };
+  const near = { x: heart.cx + dir.x * 6, z: heart.cz + dir.z * 6 };
+  const spot = findSpot(world, heart, false, dir, near);
+  standOn(game, player, world, spot.x, spot.z, false);
+  aimAt(player, spot.x + dir.x * 12, spot.z + dir.z * 12);
+  player.pitch = 0.18;
+  game.time = 0;
+  return api;
+}
